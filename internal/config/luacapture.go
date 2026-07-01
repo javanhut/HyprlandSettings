@@ -176,6 +176,20 @@ func buildEnv(L *lua.LState, cap *capture) {
 	dspMT := L.NewTypeMetatable("hlDspProxy")
 	installDspMetatable(L, dspMT)
 	L.SetField(hl, "dsp", newDspProxy(L, dspMT, nil))
+
+	// Any hl.<name> this sandbox doesn't structurally recognize (e.g.
+	// hl.on event hooks, hl.exec_cmd) is preserved verbatim as raw Lua by
+	// classifyLuaTopLevel. Without a fallback here, calling one of those
+	// functions would fail with "attempt to call a non-function object"
+	// and take the *entire* file down to the raw-text fallback. Instead,
+	// hand back a harmless no-op so execution can continue and only that
+	// unrecognized call stays as raw text.
+	hlMT := L.NewTable()
+	L.SetField(hlMT, "__index", L.NewFunction(func(L *lua.LState) int {
+		L.Push(L.NewFunction(func(L *lua.LState) int { return 0 }))
+		return 1
+	}))
+	L.SetMetatable(hl, hlMT)
 }
 
 // installDspMetatable wires up the __index/__call metamethods shared by
