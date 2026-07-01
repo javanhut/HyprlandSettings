@@ -819,9 +819,9 @@ func applyBinds(cfg *config.Config, text string) error {
 		line := strings.TrimSpace(raw)
 		bindType := "bind"
 		rhs := line
-		if idx := strings.Index(line, "="); idx >= 0 {
-			bindType = strings.TrimSpace(line[:idx])
-			rhs = strings.TrimSpace(line[idx+1:])
+		if before, after, ok := strings.Cut(line, "="); ok {
+			bindType = strings.TrimSpace(before)
+			rhs = strings.TrimSpace(after)
 		}
 		if !strings.HasPrefix(bindType, "bind") {
 			return fmt.Errorf("line %d: bind type must start with 'bind'", i+1)
@@ -880,12 +880,12 @@ func parseKVBlock(text string) (map[string]string, error) {
 }
 
 func splitKV(line string) (string, string, bool) {
-	idx := strings.Index(line, "=")
-	if idx < 0 {
+	before, after, ok := strings.Cut(line, "=")
+	if !ok {
 		return "", "", false
 	}
-	k := strings.TrimSpace(line[:idx])
-	v := strings.TrimSpace(line[idx+1:])
+	k := strings.TrimSpace(before)
+	v := strings.TrimSpace(after)
 	if k == "" {
 		return "", "", false
 	}
@@ -964,8 +964,8 @@ func stripDirectivePrefix(line, key string) string {
 		return line
 	}
 	rest := strings.TrimSpace(strings.TrimPrefix(line, key))
-	if strings.HasPrefix(rest, "=") {
-		return strings.TrimSpace(strings.TrimPrefix(rest, "="))
+	if after, ok := strings.CutPrefix(rest, "="); ok {
+		return strings.TrimSpace(after)
 	}
 	return line
 }

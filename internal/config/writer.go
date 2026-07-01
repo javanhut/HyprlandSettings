@@ -10,7 +10,7 @@ import (
 func (c *Config) Serialize() string {
 	var b strings.Builder
 
-	w := func(format string, args ...interface{}) {
+	w := func(format string, args ...any) {
 		fmt.Fprintf(&b, format+"\n", args...)
 	}
 	line := func(s string) { b.WriteString(s + "\n") }

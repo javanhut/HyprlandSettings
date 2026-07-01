@@ -106,8 +106,8 @@ func parseLines(lines []string, cfg *Config) {
 		}
 
 		// Opening brace (section start)
-		if strings.HasSuffix(line, "{") {
-			secName := strings.TrimSpace(strings.TrimSuffix(line, "{"))
+		if before, ok := strings.CutSuffix(line, "{"); ok {
+			secName := strings.TrimSpace(before)
 
 			// Check if this is a raw section
 			if _, ok := rawCollectors[secName]; ok {
@@ -128,9 +128,9 @@ func parseLines(lines []string, cfg *Config) {
 		}
 
 		// Key = value
-		if idx := strings.Index(line, "="); idx >= 0 {
-			key := strings.TrimSpace(line[:idx])
-			val := strings.TrimSpace(line[idx+1:])
+		if before, after, ok := strings.Cut(line, "="); ok {
+			key := strings.TrimSpace(before)
+			val := strings.TrimSpace(after)
 
 			if len(sectionStack) > 0 {
 				// Inside a section - collect body lines
@@ -224,9 +224,9 @@ func parseMonitor(val string, cfg *Config) {
 	if len(parts) >= 2 {
 		// parse resolution@refresh
 		resRefresh := strings.TrimSpace(parts[1])
-		if idx := strings.Index(resRefresh, "@"); idx >= 0 {
-			m.Resolution = resRefresh[:idx]
-			m.RefreshRate = resRefresh[idx+1:]
+		if before, after, ok := strings.Cut(resRefresh, "@"); ok {
+			m.Resolution = before
+			m.RefreshRate = after
 		} else {
 			m.Resolution = resRefresh
 			m.RefreshRate = "60"
@@ -314,9 +314,9 @@ func parseBodyToMap(body []string) map[string]string {
 		if depth > 0 {
 			continue
 		}
-		if idx := strings.Index(line, "="); idx >= 0 {
-			k := strings.TrimSpace(line[:idx])
-			v := strings.TrimSpace(line[idx+1:])
+		if before, after, ok := strings.Cut(line, "="); ok {
+			k := strings.TrimSpace(before)
+			v := strings.TrimSpace(after)
 			m[k] = v
 		}
 	}
