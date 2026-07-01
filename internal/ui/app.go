@@ -28,12 +28,11 @@ type section struct {
 	title       string
 	description string
 	editor      widget.Editor
-	load        func(*config.Config) string
-	apply       func(*config.Config, string) error
+	load        func() string
+	apply       func(string) error
 }
 
 type state struct {
-	cfg            *config.Config
 	sections       []section
 	sectionButtons []widget.Clickable
 	sidebarList    widget.List
@@ -44,6 +43,8 @@ type state struct {
 	status         string
 	statusErr      bool
 	visual         visualStyle
+	path           string
+	saveFn         func() error
 }
 
 type visualStyle struct {
@@ -68,8 +69,10 @@ type visualStyle struct {
 	editorBorder  color.NRGBA
 }
 
-// Run starts the Gio UI window and blocks until it is closed.
-func Run(cfg *config.Config) error {
+// Run starts the Gio UI window and blocks until it is closed. cfg must be
+// either a *config.Config (classic hyprland.conf) or a *config.LuaConfig
+// (hyprland.lua).
+func Run(cfg any) error {
 	w := new(app.Window)
 	w.Option(
 		app.Title("Hyprland Settings"),
@@ -99,42 +102,65 @@ func Run(cfg *config.Config) error {
 	}
 }
 
-func newState(cfg *config.Config) *state {
+func newState(cfg any) *state {
 	s := &state{
-		cfg:         cfg,
-		status:      "System ready | " + cfg.Path,
 		sidebarList: widget.List{List: layout.List{Axis: layout.Vertical}},
 		visual:      defaultVisualStyle(),
 	}
 
-	s.sections = []section{
-		{title: "General", description: "general { } keys (key = value).", load: loadGeneral, apply: applyGeneral},
-		{title: "Decoration", description: "decoration { } keys, including shadow.* and blur.*.", load: loadDecoration, apply: applyDecoration},
-		{title: "Input", description: "input { } keys, including touchpad.natural_scroll.", load: loadInput, apply: applyInput},
-		{title: "Layouts", description: "dwindle/master/misc values.", load: loadLayouts, apply: applyLayouts},
-		{title: "Variables", description: "$variable = value lines.", load: loadVariables, apply: applyVariables},
-		{title: "Autostart (exec-once)", description: "One command per line.", load: loadExecOnce, apply: applyExecOnce},
-		{title: "Exec On Reload", description: "exec directives; one command per line.", load: loadExec, apply: applyExec},
-		{title: "Monitors", description: "NAME,RES@HZ,POS,SCALE or NAME,disable. Optional 'monitor ='.", load: loadMonitors, apply: applyMonitors},
-		{title: "Environment", description: "NAME,VALUE lines. Optional 'env ='.", load: loadEnv, apply: applyEnv},
-		{title: "Workspaces", description: "ID, options lines. Optional 'workspace ='.", load: loadWorkspaces, apply: applyWorkspaces},
-		{title: "Keybindings", description: "bindType = MODS, KEY, DISPATCHER, PARAMS", load: loadBinds, apply: applyBinds},
-		{title: "Animations Raw", description: "Raw animations block text.", load: func(c *config.Config) string { return c.AnimationsRaw }, apply: func(c *config.Config, t string) error { c.AnimationsRaw = normalizeRaw(t); return nil }},
-		{title: "Plugins Raw", description: "Raw plugin block text.", load: func(c *config.Config) string { return c.PluginsRaw }, apply: func(c *config.Config, t string) error { c.PluginsRaw = normalizeRaw(t); return nil }},
-		{title: "Devices Raw", description: "Raw device block text.", load: func(c *config.Config) string { return c.DevicesRaw }, apply: func(c *config.Config, t string) error { c.DevicesRaw = normalizeRaw(t); return nil }},
-		{title: "Window Rules Raw", description: "Raw windowrule blocks.", load: func(c *config.Config) string { return c.WindowRulesRaw }, apply: func(c *config.Config, t string) error { c.WindowRulesRaw = normalizeRaw(t); return nil }},
-		{title: "Submaps Raw", description: "Raw submap definitions.", load: func(c *config.Config) string { return c.SubmapsRaw }, apply: func(c *config.Config, t string) error { c.SubmapsRaw = normalizeRaw(t); return nil }},
-		{title: "Unknown Top-Level", description: "Preserved top-level lines that parser does not understand.", load: loadUnknown, apply: applyUnknown},
-		{title: "Sources", description: "One path per line. Optional 'source ='.", load: loadSources, apply: applySources},
+	switch c := cfg.(type) {
+	case *config.Config:
+		s.path = c.Path
+		s.saveFn = c.Save
+		s.sections = confSections(c)
+	case *config.LuaConfig:
+		s.path = c.Path
+		s.saveFn = c.Save
+		s.sections = luaSections(c)
+	default:
+		panic(fmt.Sprintf("ui.Run: unsupported config type %T", cfg))
 	}
+	s.status = "System ready | " + s.path
 
 	s.sectionButtons = make([]widget.Clickable, len(s.sections))
 	for i := range s.sections {
 		s.sections[i].editor.SingleLine = false
 		s.sections[i].editor.Submit = false
-		s.sections[i].editor.SetText(s.sections[i].load(cfg))
+		s.sections[i].editor.SetText(s.sections[i].load())
 	}
 	return s
+}
+
+// confSections builds the editable section list for the classic
+// hyprland.conf format, closing over cfg so section.load/apply need no
+// arguments.
+func confSections(cfg *config.Config) []section {
+	rawSection := func(title, desc string, get func() string, set func(string)) section {
+		return section{title: title, description: desc,
+			load:  get,
+			apply: func(t string) error { set(normalizeRaw(t)); return nil },
+		}
+	}
+	return []section{
+		{title: "General", description: "general { } keys (key = value).", load: func() string { return loadGeneral(cfg) }, apply: func(t string) error { return applyGeneral(cfg, t) }},
+		{title: "Decoration", description: "decoration { } keys, including shadow.* and blur.*.", load: func() string { return loadDecoration(cfg) }, apply: func(t string) error { return applyDecoration(cfg, t) }},
+		{title: "Input", description: "input { } keys, including touchpad.natural_scroll.", load: func() string { return loadInput(cfg) }, apply: func(t string) error { return applyInput(cfg, t) }},
+		{title: "Layouts", description: "dwindle/master/misc values.", load: func() string { return loadLayouts(cfg) }, apply: func(t string) error { return applyLayouts(cfg, t) }},
+		{title: "Variables", description: "$variable = value lines.", load: func() string { return loadVariables(cfg) }, apply: func(t string) error { return applyVariables(cfg, t) }},
+		{title: "Autostart (exec-once)", description: "One command per line.", load: func() string { return loadExecOnce(cfg) }, apply: func(t string) error { return applyExecOnce(cfg, t) }},
+		{title: "Exec On Reload", description: "exec directives; one command per line.", load: func() string { return loadExec(cfg) }, apply: func(t string) error { return applyExec(cfg, t) }},
+		{title: "Monitors", description: "NAME,RES@HZ,POS,SCALE or NAME,disable. Optional 'monitor ='.", load: func() string { return loadMonitors(cfg) }, apply: func(t string) error { return applyMonitors(cfg, t) }},
+		{title: "Environment", description: "NAME,VALUE lines. Optional 'env ='.", load: func() string { return loadEnv(cfg) }, apply: func(t string) error { return applyEnv(cfg, t) }},
+		{title: "Workspaces", description: "ID, options lines. Optional 'workspace ='.", load: func() string { return loadWorkspaces(cfg) }, apply: func(t string) error { return applyWorkspaces(cfg, t) }},
+		{title: "Keybindings", description: "bindType = MODS, KEY, DISPATCHER, PARAMS", load: func() string { return loadBinds(cfg) }, apply: func(t string) error { return applyBinds(cfg, t) }},
+		rawSection("Animations Raw", "Raw animations block text.", func() string { return cfg.AnimationsRaw }, func(t string) { cfg.AnimationsRaw = t }),
+		rawSection("Plugins Raw", "Raw plugin block text.", func() string { return cfg.PluginsRaw }, func(t string) { cfg.PluginsRaw = t }),
+		rawSection("Devices Raw", "Raw device block text.", func() string { return cfg.DevicesRaw }, func(t string) { cfg.DevicesRaw = t }),
+		rawSection("Window Rules Raw", "Raw windowrule blocks.", func() string { return cfg.WindowRulesRaw }, func(t string) { cfg.WindowRulesRaw = t }),
+		rawSection("Submaps Raw", "Raw submap definitions.", func() string { return cfg.SubmapsRaw }, func(t string) { cfg.SubmapsRaw = t }),
+		{title: "Unknown Top-Level", description: "Preserved top-level lines that parser does not understand.", load: func() string { return loadUnknown(cfg) }, apply: func(t string) error { return applyUnknown(cfg, t) }},
+		{title: "Sources", description: "One path per line. Optional 'source ='.", load: func() string { return loadSources(cfg) }, apply: func(t string) error { return applySources(cfg, t) }},
+	}
 }
 
 func (s *state) handleClicks(gtx C) {
@@ -426,11 +452,11 @@ func (s *state) save(andReload bool) {
 		s.setStatus("Save failed: "+err.Error(), true)
 		return
 	}
-	if err := s.cfg.Save(); err != nil {
+	if err := s.saveFn(); err != nil {
 		s.setStatus("Save failed: "+err.Error(), true)
 		return
 	}
-	s.setStatus("Saved to "+s.cfg.Path, false)
+	s.setStatus("Saved to "+s.path, false)
 	if andReload {
 		s.reloadOnly()
 	}
@@ -447,7 +473,7 @@ func (s *state) reloadOnly() {
 func (s *state) collectSections() error {
 	for i := range s.sections {
 		sec := &s.sections[i]
-		if err := sec.apply(s.cfg, sec.editor.Text()); err != nil {
+		if err := sec.apply(sec.editor.Text()); err != nil {
 			return fmt.Errorf("%s: %w", sec.title, err)
 		}
 	}

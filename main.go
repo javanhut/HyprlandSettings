@@ -10,9 +10,9 @@ import (
 )
 
 func main() {
-	cfg, err := config.Load()
+	cfg, err := config.LoadAny()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not load hyprland.conf: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Warning: could not load a Hyprland config: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Starting with default configuration.\n")
 		cfg = config.New()
 	}

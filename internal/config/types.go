@@ -234,6 +234,24 @@ func Load() (*Config, error) {
 	return ParseFile(path)
 }
 
+// LoadAny loads whichever Hyprland config format is present:
+// hyprland.conf (classic) or hyprland.lua (the newer Lua-based format),
+// preferring hyprland.conf if both somehow exist. Returns either a *Config
+// or a *LuaConfig.
+func LoadAny() (any, error) {
+	home, _ := os.UserHomeDir()
+	confPath := filepath.Join(home, ".config", "hypr", "hyprland.conf")
+	luaPath := filepath.Join(home, ".config", "hypr", "hyprland.lua")
+
+	if _, err := os.Stat(confPath); err == nil {
+		return ParseFile(confPath)
+	}
+	if _, err := os.Stat(luaPath); err == nil {
+		return ParseLuaFile(luaPath)
+	}
+	return nil, fmt.Errorf("neither %s nor %s exist", confPath, luaPath)
+}
+
 // Save writes the config back to disk with a backup
 func (c *Config) Save() error {
 	// Create backup
