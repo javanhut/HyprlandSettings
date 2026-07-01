@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Hyprland Settings
+Comment=Edit Hyprland configuration
+Exec=hyprland-settings
+Type=Application
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupWMClass=hyprland-settings
